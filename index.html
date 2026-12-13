@@ -162,7 +162,7 @@
         scene.add(fractalGroup);
 
         const solidMaterial = new THREE.MeshStandardMaterial({
-            color: 0x1a0000,
+            color: 0xffffff,
             emissive: 0x220000,
             roughness: 0.4,
             metalness: 0.5,
@@ -288,6 +288,7 @@
 
             const instancedMesh = new THREE.InstancedMesh(extrudeGeo, solidMaterial, count);
             const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
 
             const linePositions = [];
             const baseEdgePos = edgesGeo.attributes.position.array;
@@ -354,7 +355,7 @@
         document.getElementById("resetBtn").addEventListener("click", resetView);
 
         orbitBtn.addEventListener("click", () => {
-            autOrbit = !autOrbit;
+            autoOrbit = !autoOrbit;
             controls.autoRotate = autoOrbit;
             controls.autoRotateSpeed = 1.2;
             orbitBtn.textContent = `Auto-orbit: ${controls.autoRotate ? "ON" : "OFF"}`;
