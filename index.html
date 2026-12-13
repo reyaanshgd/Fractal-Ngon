@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang='en'>
+<html lang="en">
 <head>
-    <meta charset='UTF-8'>
+    <meta charset="UTF-8">
     <title>Infinite 3D Polygon Fractal</title>
     <style>
         :root { --line: rgb(255, 0, 0); }
@@ -10,7 +10,7 @@
             background-color: #000;
             margin: 0;
             overflow: hidden;
-            font-family: 'Courier New', monospace;
+            font-family: "Courier New", monospace;
         }
         canvas {
             display: block;
@@ -89,23 +89,36 @@
     </script>
 </head>
 <body>
-    <div id='dragBox'>
-        <div class='row'>
+    <div id="dragBox">
+        <div class="row">
             <strong>Sides:</strong>
-            <input type='number' id='sidesInput' value='5' min='3' max='20'>
+            <input type="number" id="sidesInput" value="5" min="3" max="20">
         </div>
-        <div class='row'>
+        <div class="row">
             <strong>3D height:</strong>
-            <input type='number' id='heightInput' value='80' min='0' max='300' step='10'>
+            <input type="number" id="heightInput" value="80" min="0" max="300" step="10">
         </div>
-        <button id='resetBtn'>Reset view</button>
-        <div id='info'>ZOOM: 1.00x<br>3D PRISMS: 0</div>
-        <div id='hint'>Left-drag: rotate 3D<br>Right-drag: pan<br>Scroll: infinite zoom<br>Double-click: reset</div>
+        <div class="row">
+            <strong>Offset:</strong>
+            <input type="number" id="offsetInput" value="0.618" min="0.1" max="1.5" step="0.01">
+        </div>
+        <div class="row">
+            <strong>Scale ratio:</strong>
+            <input type="number" id="radiusInput" value="0.382" min="0.05" max="0.95" step="0.01">
+        </div>
+        <div class="row">
+            <strong>Twist (deg):</strong>
+            <input type="number" id="twistInput" value="0" min="-90" max="90" step="1">
+        </div>
+        <button id="resetBtn">Reset view</button>
+        <button id="orbitBtn">Auto-orbit: OFF</button>
+        <div id="info">ZOOM: 1.00x<br>Max Depth: 0<br>3D PRISMS: 0</div>
+        <div id="hint">Left-drag: rotate 3D<br>Right-drag: pan<br>Scroll: infinite zoom<br>Double-click: reset</div>
     </div>
 
-    <script type='module'>
-        import * as THREE from 'three';
-        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    <script type="module">
+        import * as THREE from "three";
+        import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x000000);
@@ -137,9 +150,13 @@
         const R = 250;
         const INITIAL_CAM_DIST = 790;
 
-        const sidesInput = document.getElementById('sidesInput');
-        const heightInput = document.getElementById('heightInput');
-        const info = document.getElementById('info');
+        const sidesInput = document.getElementById("sidesInput");
+        const heightInput = document.getElementById("heightInput");
+        const offsetInput = document.getElementById("offsetInput");
+        const radiusInput = document.getElementById("radiusInput");
+        const twistInput = document.getElementById("twistInput");
+        const orbitBtn = document.getElementById("orbitBtn");
+        const info = document.getElementById("info");
 
         let fractalGroup = new THREE.Group();
         scene.add(fractalGroup);
@@ -203,6 +220,9 @@
             }
             const sides = Math.max(3, Math.min(20, parseInt(sidesInput.value) || 5));
             const height = parseFloat(heightInput.value) || 0;
+            const offsetFactor = parseFloat(offsetInput.value) || 0.618;
+            const scaleRatio = parseFloat(radiusInput.value) || 0.382;
+            const twistRad = ((parseFloat(twistInput.value) || 0) * Math.PI) / 180;
             updateBaseGeometry(sides);
 
             camera.updateMatrixWorld();
@@ -213,9 +233,10 @@
             const screenH = window.innerHeight;
             const maxVisiblePrisms = Math.max(400, Math.floor(24000 / sides));
 
-            let queue = [{ x: 0, y: 0, z: 0, s: 1 }];
+            let queue = [{ x: 0, y: 0, z: 0, s: 1, depth: 0 }];
             const renderList = [];
             let maxDepthReached = 0;
+            let deepestNode = 0;
 
             while (queue.length > 0 && renderList.length + queue.length < maxVisiblePrisms) {
                 const nextQueue = [];
@@ -223,6 +244,8 @@
                 if (maxDepthReached > 60) break;
 
                 for (const n of queue) {
+                    if (n.depth > deepestNode) deepestNode = n.depth;
+
                     nodeCenter.set(n.x, n.y, n.z);
                     const worldRadius = n.s * R * 1.15;
                     boundingSphere.set(nodeCenter, worldRadius);
@@ -239,10 +262,11 @@
                     } else {
                         for (const v of baseVertices) {
                             nextQueue.push({
-                                x: n.x + n.s * 0.618 * v.x,
-                                y: n.y + n.s * 0.618 * v.y,
+                                x: n.x + n.s * offsetFactor * v.x,
+                                y: n.y + n.s * offsetFactor * v.y,
                                 z: n.z + n.s * height,
-                                s: n.s * RATIO
+                                s: n.s * scaleRatio,
+                                depth: n.depth + 1
                             });
                         }
                     }
@@ -270,10 +294,17 @@
 
             for (let i = 0; i < count; i++) {
                 const n = renderList[i];
+                if (n.depth > deepestNode) deepestNode = n.depth;
+
                 dummy.position.set(n.x, n.y, n.z);
+                dummy.rotation.set(0, 0, n.depth * twistRad);
                 dummy.scale.set(n.s, n.s, n.s);
                 dummy.updateMatrix();
                 instancedMesh.setMatrixAt(i, dummy.matrix);
+
+                const hue = (n.depth * 0.06) % 1;
+                color.setHSL(hue, 0.9, 0.45);
+                instancedMesh.setColorAt(i, color);
 
                 for (let j = 0; j < baseEdgePos.length; j += 3) {
                     linePositions.push(
@@ -285,17 +316,20 @@
             }
 
             instancedMesh.instanceMatrix.needsUpdate = true;
+            if (instancedMesh.instanceColor) {
+                instancedMesh.instanceColor.needsUpdate = true;
+            }
             fractalGroup.add(instancedMesh);
 
             const mergedEdgesGeo = new THREE.BufferGeometry();
-            mergedEdgesGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+            mergedEdgesGeo.setAttribute("position", new THREE.Float32BufferAttribute(linePositions, 3));
             const wireLines = new THREE.LineSegments(mergedEdgesGeo, edgeMaterial);
             fractalGroup.add(wireLines);
 
             const camDist = camera.position.distanceTo(controls.target);
             const zoomLevel = INITIAL_CAM_DIST / Math.max(1e-12, camDist);
             const zoomStr = zoomLevel < 1e5 ? zoomLevel.toFixed(2) : zoomLevel.toExponential(2);
-            info.innerHTML = 'ZOOM: ' + zoomStr + 'x<br>3D Prisms: ' + count.toLocaleString();
+            info.innerHTML = `ZOOM: ${zoomStr}x<br>MAX DEPTH: ${deepestNode}<br>3D PRISMS: ${count.toLocaleString()}`;
         }
 
         function resetView() {
@@ -306,41 +340,55 @@
         }
 
         let dirty = true;
-        controls.addEventListener('change', () => {
+        controls.addEventListener("change", () => {
             const dist = camera.position.distanceTo(controls.target);
             controls.panSpeed = Math.min(1.5, Math.max(0.05, dist / 500));
             dirty = true;
         });
 
-        sidesInput.addEventListener('input', () => { dirty = true; });
-        heightInput.addEventListener('input', () => { dirty = true; });
-        document.getElementById('resetBtn').addEventListener('click', resetView);
-        renderer.domElement.addEventListener('dblclick', resetView);
+        sidesInput.addEventListener("input", () => { dirty = true; });
+        heightInput.addEventListener("input", () => { dirty = true; });
+        offsetInput.addEventListener("input", () => { dirty = true; });
+        radiusInput.addEventListener("input", () => { dirty = true; });
+        twistInput.addEventListener("input", () => { dirty = true; });
+        document.getElementById("resetBtn").addEventListener("click", resetView);
 
-        window.addEventListener('resize', () => {
+        orbitBtn.addEventListener("click", () => {
+            autOrbit = !autOrbit;
+            controls.autoRotate = autoOrbit;
+            controls.autoRotateSpeed = 1.2;
+            orbitBtn.textContent = `Auto-orbit: ${controls.autoRotate ? "ON" : "OFF"}`;
+        });
+
+        renderer.domElement.addEventListener("dblclick", resetView);
+
+        window.addEventListener("resize", () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
             dirty = true;
         });
 
-        const box = document.getElementById('dragBox');
+        const box = document.getElementById("dragBox");
         let dragging = false, ox, oy;
-        box.addEventListener('mousedown', e => {
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+        box.addEventListener("mousedown", e => {
+            if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
             dragging = true;
             ox = e.clientX - box.offsetLeft;
             oy = e.clientY - box.offsetTop;
         });
-        document.addEventListener('mousemove', e => {
+        document.addEventListener("mousemove", e => {
             if (!dragging) return;
-            box.style.left = (e.clientX - ox) + 'px';
-            box.style.top = (e.clientY - oy) + 'px';
+            box.style.left = (e.clientX - ox) + "px";
+            box.style.top = (e.clientY - oy) + "px";
         });
-        document.addEventListener('mouseup', () => dragging = false);
+        document.addEventListener("mouseup", () => dragging = false);
 
         function animate() {
             requestAnimationFrame(animate);
+            if (autoOrbit){
+                controls.update();
+            }
             controls.update();
             if (dirty) {
                 dirty = false;
