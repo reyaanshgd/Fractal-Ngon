@@ -39,8 +39,8 @@
             align-items: center;
             margin-bottom: 6px;
         }
-        #dragBox input {
-            width: 60px;
+        #dragBox input, #dragBox select {
+            width: 72px;
             box-sizing: border-box;
             margin-left: 6px;
             background: #000;
@@ -79,7 +79,7 @@
             line-height: 1.4;
         }
     </style>
-    <script type= "importmap">
+    <script type="importmap">
         {
             "imports": {
                 "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -90,6 +90,13 @@
 </head>
 <body>
     <div id="dragBox">
+        <div class="row">
+            <strong>Mode:</strong>
+            <select id="modeSelect">
+                <option value="2d">2D</option>
+                <option value="3d" selected>3D</option>
+            </select>
+        </div>
         <div class="row">
             <strong>Sides:</strong>
             <input type="number" id="sidesInput" value="5" min="3" max="20">
@@ -112,7 +119,7 @@
         </div>
         <button id="resetBtn">Reset view</button>
         <button id="orbitBtn">Auto-orbit: OFF</button>
-        <div id="info">ZOOM: 1.00x<br>Max Depth: 0<br>3D PRISMS: 0</div>
+        <div id="info">ZOOM: 1.00x<br>MAX DEPTH: 0<br>3D PRISMS: 0</div>
         <div id="hint">Left-drag: rotate 3D<br>Right-drag: pan<br>Scroll: infinite zoom<br>Double-click: reset</div>
     </div>
 
@@ -146,10 +153,10 @@
         dirLight2.position.set(-400, -300, -200);
         scene.add(dirLight2);
 
-        const RATIO = 1 - 0.618;
         const R = 250;
         const INITIAL_CAM_DIST = 790;
 
+        const modeSelect = document.getElementById("modeSelect");
         const sidesInput = document.getElementById("sidesInput");
         const heightInput = document.getElementById("heightInput");
         const offsetInput = document.getElementById("offsetInput");
@@ -158,6 +165,7 @@
         const orbitBtn = document.getElementById("orbitBtn");
         const info = document.getElementById("info");
 
+        let autoOrbit = false;
         let fractalGroup = new THREE.Group();
         scene.add(fractalGroup);
 
@@ -176,34 +184,81 @@
             color: 0xff0000
         });
 
-        let currentSides = 0;
+        let currentKey = "";
         let baseVertices = [];
-        let extrudeGeo = null;
+        let branchOffsets3D = [];
+        let activeGeo = null;
         let edgesGeo = null;
 
-        function updateBaseGeometry(sides) {
-            if (sides === currentSides && extrudeGeo) return;
-            currentSides = sides;
+        function buildPyramidGeometry(sides, radius, apexHeight) {
+            const positions = [];
+            const ring = [];
+            for (let i = 0; i < sides; i++) {
+                const a = (i * 2 * Math.PI) / sides - Math.PI / 2;
+                ring.push(new THREE.Vector3(radius * Math.cos(a), radius * Math.sin(a), 0));
+            }
+            const apex = new THREE.Vector3(0, 0, apexHeight);
 
-            if (extrudeGeo) extrudeGeo.dispose();
+            for (let i = 0; i < sides; i++) {
+                const p1 = ring[i];
+                const p2 = ring[(i + 1) % sides];
+                positions.push(p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, apex.x, apex.y, apex.z);
+                positions.push(p2.x, p2.y, p2.z, p1.x, p1.y, p1.z, 0, 0, 0);
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        function updateGeometry(mode, sides, height) {
+            const key = `${mode}|${sides}|${height}`;
+            if (key === currentKey && activeGeo) return;
+            currentKey = key;
+
+            if (activeGeo) activeGeo.dispose();
             if (edgesGeo) edgesGeo.dispose();
 
             baseVertices = [];
-            const shape = new THREE.Shape();
-            for (let i = 0; i < sides; i++) {
-                const a = (i * 2 * Math.PI) / sides - Math.PI / 2;
-                const x = R * Math.cos(a);
-                const y = R * Math.sin(a);
-                baseVertices.push({ x, y });
-                if (i === 0) shape.moveTo(x, y);
-                else shape.lineTo(x, y);
-            }
-            shape.closePath();
+            branchOffsets3D = [];
 
-            const baseThickness = 40;
-            extrudeGeo = new THREE.ExtrudeGeometry(shape, { depth: baseThickness, bevelEnabled: false });
-            extrudeGeo.translate(0, 0, -baseThickness / 2);
-            edgesGeo = new THREE.EdgesGeometry(extrudeGeo);
+            if (mode === "2d") {
+                const shape = new THREE.Shape();
+                for (let i = 0; i < sides; i++) {
+                    const a = (i * 2 * Math.PI) / sides - Math.PI / 2;
+                    const x = R * Math.cos(a);
+                    const y = R * Math.sin(a);
+                    baseVertices.push({ x, y });
+                    if (i === 0) shape.moveTo(x, y);
+                    else shape.lineTo(x, y);
+                }
+                shape.closePath();
+
+                const baseThickness = 40;
+                activeGeo = new THREE.ExtrudeGeometry(shape, { depth: baseThickness, bevelEnabled: false });
+                activeGeo.translate(0, 0, -baseThickness / 2);
+                edgesGeo = new THREE.EdgesGeometry(activeGeo);
+            } else {
+                const isTetra = sides === 3;
+                const apexZ = isTetra ? R * Math.sqrt(2 / 3) * 1.4 : Math.max(40, height * 1.5);
+                activeGeo = buildPyramidGeometry(sides, R, apexZ);
+                edgesGeo = new THREE.EdgesGeometry(activeGeo);
+
+                for (let i = 0; i < sides; i++) {
+                    const a = (i * 2 * Math.PI) / sides - Math.PI / 2;
+                    branchOffsets3D.push({
+                        x: R * Math.cos(a),
+                        y: R * Math.sin(a),
+                        z: 0
+                    });
+                }
+                branchOffsets3D.push({
+                    x: 0,
+                    y: 0,
+                    z: apexZ
+                });
+            }
         }
 
         const frustum = new THREE.Frustum();
@@ -218,12 +273,15 @@
                 if (child.isInstancedMesh) child.dispose();
                 else if (child.geometry) child.geometry.dispose();
             }
+
+            const mode = modeSelect.value;
             const sides = Math.max(3, Math.min(20, parseInt(sidesInput.value) || 5));
             const height = parseFloat(heightInput.value) || 0;
             const offsetFactor = parseFloat(offsetInput.value) || 0.618;
             const scaleRatio = parseFloat(radiusInput.value) || 0.382;
             const twistRad = ((parseFloat(twistInput.value) || 0) * Math.PI) / 180;
-            updateBaseGeometry(sides);
+
+            updateGeometry(mode, sides, height);
 
             camera.updateMatrixWorld();
             projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -259,12 +317,22 @@
 
                     if (pixelRadius < 28) {
                         renderList.push(n);
-                    } else {
+                    } else if (mode === "2d") {
                         for (const v of baseVertices) {
                             nextQueue.push({
                                 x: n.x + n.s * offsetFactor * v.x,
                                 y: n.y + n.s * offsetFactor * v.y,
                                 z: n.z + n.s * height,
+                                s: n.s * scaleRatio,
+                                depth: n.depth + 1
+                            });
+                        }
+                    } else {
+                        for (const v of branchOffsets3D) {
+                            nextQueue.push({
+                                x: n.x + n.s * offsetFactor * v.x,
+                                y: n.y + n.s * offsetFactor * v.y,
+                                z: n.z + n.s * offsetFactor * v.z,
                                 s: n.s * scaleRatio,
                                 depth: n.depth + 1
                             });
@@ -286,12 +354,14 @@
             const count = renderList.length;
             if (count === 0) return;
 
-            const instancedMesh = new THREE.InstancedMesh(extrudeGeo, solidMaterial, count);
+            const instancedMesh = new THREE.InstancedMesh(activeGeo, solidMaterial, count);
             const dummy = new THREE.Object3D();
             const color = new THREE.Color();
 
             const linePositions = [];
             const baseEdgePos = edgesGeo.attributes.position.array;
+            const rotEuler = new THREE.Euler();
+            const edgeVec = new THREE.Vector3();
 
             for (let i = 0; i < count; i++) {
                 const n = renderList[i];
@@ -307,11 +377,17 @@
                 color.setHSL(hue, 0.9, 0.45);
                 instancedMesh.setColorAt(i, color);
 
+                rotEuler.set(0, 0, n.depth * twistRad);
                 for (let j = 0; j < baseEdgePos.length; j += 3) {
+                    edgeVec.set(
+                        baseEdgePos[j] * n.s,
+                        baseEdgePos[j + 1] * n.s,
+                        baseEdgePos[j + 2] * n.s
+                    ).applyEuler(rotEuler);
                     linePositions.push(
-                        baseEdgePos[j] * n.s + n.x,
-                        baseEdgePos[j + 1] * n.s + n.y,
-                        baseEdgePos[j + 2] * n.s + n.z
+                        edgeVec.x + n.x,
+                        edgeVec.y + n.y,
+                        edgeVec.z + n.z
                     );
                 }
             }
@@ -347,6 +423,7 @@
             dirty = true;
         });
 
+        modeSelect.addEventListener("change", () => { dirty = true; });
         sidesInput.addEventListener("input", () => { dirty = true; });
         heightInput.addEventListener("input", () => { dirty = true; });
         offsetInput.addEventListener("input", () => { dirty = true; });
@@ -358,7 +435,7 @@
             autoOrbit = !autoOrbit;
             controls.autoRotate = autoOrbit;
             controls.autoRotateSpeed = 1.2;
-            orbitBtn.textContent = `Auto-orbit: ${controls.autoRotate ? "ON" : "OFF"}`;
+            orbitBtn.textContent = `Auto-orbit: ${autoOrbit ? "ON" : "OFF"}`;
         });
 
         renderer.domElement.addEventListener("dblclick", resetView);
@@ -373,7 +450,7 @@
         const box = document.getElementById("dragBox");
         let dragging = false, ox, oy;
         box.addEventListener("mousedown", e => {
-            if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+            if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON" || e.target.tagName === "SELECT") return;
             dragging = true;
             ox = e.clientX - box.offsetLeft;
             oy = e.clientY - box.offsetTop;
@@ -387,8 +464,8 @@
 
         function animate() {
             requestAnimationFrame(animate);
-            if (autoOrbit){
-                controls.update();
+            if (autoOrbit) {
+                dirty = true;
             }
             controls.update();
             if (dirty) {
